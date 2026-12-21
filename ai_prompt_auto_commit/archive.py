@@ -6,12 +6,29 @@ import subprocess
 import sys
 
 from . import common
-from .common import COMMITTED_DIRECTORY, get_prompt_files
+from .common import (
+    COMMITTED_DIRECTORY,
+    SKIPPED_MARKER,
+    get_prompt_files,
+    rebase_in_progress,
+)
 
 
 def archive() -> int:
-    """Move pending prompts to .prompts/committed/<name>_<hash>.md."""
+    """Move pending prompts to .prompts/committed/<name>_<hash>.md.
+
+    Does nothing after a commit that prepare-commit-msg skipped (an amend or
+    a rebase), since that commit's message does not list the pending prompts.
+    """
     repo_root = common._repo_root()
+    git_dir = common._git_dir()
+    if git_dir is not None:
+        marker = git_dir / SKIPPED_MARKER
+        if marker.exists():
+            marker.unlink()
+            return 0
+        if rebase_in_progress(git_dir):
+            return 0
     committed_dir = repo_root / COMMITTED_DIRECTORY
 
     pending = get_prompt_files()

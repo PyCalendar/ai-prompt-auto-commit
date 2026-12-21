@@ -55,8 +55,13 @@ def _git(repo: Path, *args: str, editor: str = "true", sequence_editor: str = "t
 
 
 @pytest.fixture()
-def git_repo(tmp_path: Path) -> Path:
-    """A real git repository with the prompt hooks installed."""
+def git_repo(tmp_path: Path, request: pytest.FixtureRequest) -> Path:
+    """A real git repository with the prompt hooks installed.
+
+    Indirect parameter "pre-commit" installs the hooks the way pre-commit runs
+    them: the commit source in PRE_COMMIT_COMMIT_MSG_SOURCE, not as an argument.
+    """
+    style = getattr(request, "param", "git")
     repo = tmp_path / "git-repo"
     repo.mkdir()
     _git(repo, "init", "-q", "-b", "main")
@@ -64,11 +69,17 @@ def git_repo(tmp_path: Path) -> Path:
     hooks_dir = repo / ".git" / "hooks"
     for hook, module in HOOKS.items():
         script = hooks_dir / hook
+        if style == "pre-commit" and hook == "prepare-commit-msg":
+            run = 'PRE_COMMIT_COMMIT_MSG_SOURCE="$2" exec'
+            args = '"$1"'
+        else:
+            run = "exec"
+            args = '"$@"'
         script.write_text(
             "#!/bin/sh\n"
-            f'exec "{sys.executable}" -c '
+            f'{run} "{sys.executable}" -c '
             f"'import sys; sys.argv[0] = \"{hook}\"; "
-            f"from {module} import main; main()' \"$@\"\n",
+            f"from {module} import main; main()' {args}\n",
             encoding="utf-8",
         )
         script.chmod(0o755)
@@ -117,6 +128,7 @@ def test_normal_commit_still_records_prompts(git_repo: Path) -> None:
     assert len(list((git_repo / COMMITTED_DIRECTORY).iterdir())) == 1
 
 
+@pytest.mark.parametrize("git_repo", ["git", "pre-commit"], indirect=True)
 def test_amend_does_not_append_or_archive(git_repo: Path) -> None:
     """An amend reuses a message that already carries its prompts; a prompt that
     arrived since (e.g. "reword that") must neither be added to the already
@@ -131,9 +143,15 @@ def test_amend_does_not_append_or_archive(git_repo: Path) -> None:
     assert _pending(git_repo) == ["2026-12-22T10-30-00_claude-opus-5-5.txt"]
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason="git passes the source 'message' for `commit --amend -m/-F`, the same "
+    "as for a new commit, so the hook cannot tell the two apart",
+)
 def test_amend_with_new_message_does_not_append(git_repo: Path) -> None:
     """Rewording through ``commit --amend -m`` replaces the message by hand; the hook
-    must not glue the pending prompts to it behind the author's back.
+    should not glue the pending prompts to it behind the author's back.  Kept as a
+    known gap: it starts passing if git ever exposes the amend to the hook.
     """
     _prompt(git_repo, "10-00-00", "write the parser")
     _commit_file(git_repo, "a", "add parser")
@@ -175,6 +193,20 @@ def test_commit_after_skipped_amend_records_prompt(git_repo: Path) -> None:
     _commit_file(git_repo, "a", "add parser")
     _prompt(git_repo, "10-30-00", "now add the docs")
     _git(git_repo, "commit", "-q", "--amend", "--no-edit")
+    _commit_file(git_repo, "b", "add docs")
+    assert "claude-opus-5-5: now add the docs" in _message(git_repo)
+    assert _pending(git_repo) == []
+
+
+def test_commit_after_aborted_amend_is_archived(git_repo: Path) -> None:
+    """An amend that is skipped and then aborted must not make the next ordinary
+    commit skip archiving, or its prompts would be recorded twice.
+    """
+    _prompt(git_repo, "10-00-00", "write the parser")
+    _commit_file(git_repo, "a", "add parser")
+    _prompt(git_repo, "10-30-00", "now add the docs")
+    with pytest.raises(subprocess.CalledProcessError):
+        _git(git_repo, "commit", "-q", "--amend", editor="sh -c ': > \"$1\"' -")
     _commit_file(git_repo, "b", "add docs")
     assert "claude-opus-5-5: now add the docs" in _message(git_repo)
     assert _pending(git_repo) == []
