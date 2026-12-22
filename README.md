@@ -10,8 +10,8 @@ Automatically records every AI prompt you send and appends them to your git comm
 ## How it works
 
 1. **Claude Code and Codex** save every prompt to `.prompts/` as a timestamped file, named after the model (via `UserPromptSubmit` hooks in `.claude/settings.json` and `.codex/hooks.json`). The hooks run standalone recording scripts in each assistant's `hooks/` directory. Empty prompts and recognized machine-injected turns, such as Claude Code background-task notifications, are skipped. Other models can also be instructed to record prompts.
-2. On `git commit`, the **`prepare-commit-msg`** hook reads all pending prompts and appends them to the commit message under an `AI Prompts:` section.
-3. After the commit, the **`post-commit`** hook moves the used prompts to `.prompts/committed/`, tagged with the commit hash, so they are archived but not reused.
+2. On `git commit`, the **`prepare-commit-msg`** hook reads all pending prompts and appends them to the commit message under an `AI Prompts:` section. It skips `git commit --amend`, `git commit -c`/`-C` and every commit made while a rebase is in progress (including new commits made at an `edit` stop), since the rewritten messages already carry their prompts; the pending prompts wait for the next new commit. Git does not tell the hook about an amend that gets a new message from `-m` or `-F`, nor about a `git cherry-pick` or `git revert` outside a rebase, so those still get the pending prompts.
+3. After the commit, the **`post-commit`** hook moves the used prompts (none after a skipped amend or rebase) to `.prompts/committed/`, tagged with the commit hash, so they are archived but not reused.
 
 ### Commit message example
 

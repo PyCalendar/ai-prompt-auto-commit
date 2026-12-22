@@ -2,6 +2,15 @@
 
 <!-- Note: Adding a version here, also edit README.md pre-commit template. -->
 
+## Unreleased
+
+- Leave commit messages alone on `git commit --amend` (without `-m`/`-F`),
+  `git commit -c`/`-C` and during rebases, including rewords, and keep the
+  pending prompts for the next new commit instead of appending a second
+  `AI Prompts:` block to a rewritten one.  Commits made while a rebase is
+  stopped are skipped too; cherry-picks and reverts outside a rebase are not
+  detected.
+
 ## v0.2.1
 
 - Stop commits when installed prompt recorders or their configuration do not match
