@@ -44,6 +44,7 @@ repos:
   - repo: https://github.com/pycalendar/ai-prompt-auto-commit
     rev: v0.2.1
     hooks:
+      # run manually with pre-commit run --hook-stage manual prepare-ai-repository
       - id: prepare-ai-repository
       - id: unstage-ai-prompts
       - id: append-ai-prompts
